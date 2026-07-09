@@ -1,0 +1,864 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ==========================================
+// 1. USERS & AUTHENTICATION (10 tables)
+// ==========================================
+
+model User {
+  id             String    @id @default(uuid())
+  telegramId     String?   @unique
+  username       String?   @unique
+  phone          String?   @unique
+  firstName      String?
+  lastName       String?
+  language       String    @default("uz")
+  isPremium      Boolean   @default(false)
+  profilePhoto   String?
+  lastOnline     DateTime?
+  registeredAt   DateTime  @default(now())
+  
+  deletedAt      DateTime? // Soft delete
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  roles          UserRole[]
+  sessions       Session[]
+  otps           Otp[]
+  loginHistory   LoginHistory[]
+  auditLogs      AuditLog[]
+
+  customerProfile Customer?
+  driverProfile   Driver?
+  bannedRecords   BannedUser[]
+  pushTokens      PushToken[]
+  chats1          Chat[] @relation("User1Chats")
+  chats2          Chat[] @relation("User2Chats")
+  messages        Message[]
+  notifications   Notification[]
+}
+
+model Role {
+  id          String   @id @default(uuid())
+  name        String   @unique // e.g., SUPER_ADMIN, ADMIN, DRIVER, CUSTOMER
+  description String?
+  
+  permissions RolePermission[]
+  users       UserRole[]
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Permission {
+  id          String   @id @default(uuid())
+  action      String   @unique // e.g., MANAGE_USERS, VIEW_DASHBOARD
+  description String?
+
+  roles       RolePermission[]
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model RolePermission {
+  id           String @id @default(uuid())
+  roleId       String
+  permissionId String
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+}
+
+model UserRole {
+  id     String @id @default(uuid())
+  userId String
+  roleId String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+}
+
+model Session {
+  id           String   @id @default(uuid())
+  userId       String
+  refreshToken String   @unique
+  device       String?
+  ipAddress    String?
+  expiresAt    DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+}
+
+model Otp {
+  id        String   @id @default(uuid())
+  userId    String
+  code      String
+  type      String   // PHONE, EMAIL, TELEGRAM
+  expiresAt DateTime
+  isUsed    Boolean  @default(false)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+}
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  adminId     String
+  action      String
+  entity      String
+  entityId    String?
+  oldData     Json?
+  newData     Json?
+  ipAddress   String?
+  browser     String?
+  os          String?
+
+  admin User @relation(fields: [adminId], references: [id])
+
+  createdAt DateTime @default(now())
+}
+
+model LoginHistory {
+  id        String   @id @default(uuid())
+  userId    String
+  ipAddress String?
+  device    String?
+  location  String?
+  status    String   // SUCCESS, FAILED
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+}
+
+model BannedUser {
+  id        String   @id @default(uuid())
+  userId    String
+  reason    String
+  bannedBy  String
+  expiresAt DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ==========================================
+// 2. GEOGRAPHY (5 tables)
+// ==========================================
+
+model Country {
+  id     String @id @default(uuid())
+  nameUz String
+  nameRu String
+  nameEn String
+  code   String @unique
+
+  regions Region[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Region {
+  id        String @id @default(uuid())
+  countryId String
+  nameUz    String
+  nameRu    String
+  nameEn    String
+  code      String @unique
+
+  country   Country    @relation(fields: [countryId], references: [id])
+  districts District[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model District {
+  id       String @id @default(uuid())
+  regionId String
+  nameUz   String
+  nameRu   String
+  nameEn   String
+
+  region  Region @relation(fields: [regionId], references: [id])
+  cities  City[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model City {
+  id         String @id @default(uuid())
+  districtId String
+  nameUz     String
+  nameRu     String
+  nameEn     String
+
+  district District  @relation(fields: [districtId], references: [id])
+  mahallas Mahalla[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Mahalla {
+  id     String @id @default(uuid())
+  cityId String
+  nameUz String
+  nameRu String
+  nameEn String
+
+  city City @relation(fields: [cityId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ==========================================
+// 3. CUSTOMER (3 tables)
+// ==========================================
+
+model Customer {
+  id     String @id @default(uuid())
+  userId String @unique
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  orders           Order[]
+  favoriteDrivers  FavoriteDriver[]
+  favoriteVehicles FavoriteVehicle[]
+
+  deletedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model FavoriteDriver {
+  id         String @id @default(uuid())
+  customerId String
+  driverId   String
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  driver   Driver   @relation(fields: [driverId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([customerId, driverId])
+}
+
+model FavoriteVehicle {
+  id         String @id @default(uuid())
+  customerId String
+  vehicleId  String
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  vehicle  Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([customerId, vehicleId])
+}
+
+// ==========================================
+// 4. DRIVER (5 tables)
+// ==========================================
+
+model Driver {
+  id             String  @id @default(uuid())
+  userId         String  @unique
+  secondaryPhone String?
+  bio            String?
+  experienceYear Int?
+  
+  status         String  @default("OFFLINE") // ONLINE, OFFLINE, BUSY
+  isVerified     Boolean @default(false)
+  rating         Float   @default(0.0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  vehicles        Vehicle[]
+  documents       DriverDocument[]
+  locations       DriverLocation[]
+  verifications   DriverVerification[]
+  workingRegions  DriverWorkingRegion[]
+  ordersFulfilling Order[]
+  favorites       FavoriteDriver[]
+
+  deletedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model DriverDocument {
+  id           String @id @default(uuid())
+  driverId     String
+  type         String // LICENSE, PASSPORT
+  documentUrl  String
+  status       String // PENDING, APPROVED, REJECTED
+
+  driver Driver @relation(fields: [driverId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model DriverLocation {
+  id        String @id @default(uuid())
+  driverId  String
+  lat       Float
+  lng       Float
+  accuracy  Float?
+  heading   Float?
+
+  driver Driver @relation(fields: [driverId], references: [id], onDelete: Cascade)
+
+  timestamp DateTime @default(now())
+}
+
+model DriverVerification {
+  id           String @id @default(uuid())
+  driverId     String
+  status       String // PENDING, APPROVED, REJECTED
+  adminId      String?
+  notes        String?
+
+  driver Driver @relation(fields: [driverId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model DriverWorkingRegion {
+  id        String @id @default(uuid())
+  driverId  String
+  regionId  String
+  radiusKm  Int?
+
+  driver Driver @relation(fields: [driverId], references: [id], onDelete: Cascade)
+
+  @@unique([driverId, regionId])
+}
+
+// ==========================================
+// 5. VEHICLE (7 tables)
+// ==========================================
+
+model VehicleBrand {
+  id     String @id @default(uuid())
+  name   String @unique
+  models VehicleModel[]
+}
+
+model VehicleModel {
+  id       String @id @default(uuid())
+  brandId  String
+  name     String
+
+  brand    VehicleBrand @relation(fields: [brandId], references: [id])
+  vehicles Vehicle[]
+
+  @@unique([brandId, name])
+}
+
+model VehicleCategory {
+  id          String  @id @default(uuid())
+  nameUz      String
+  nameRu      String
+  nameEn      String
+  iconUrl     String?
+  color       String?
+  description String?
+  sortOrder   Int     @default(0)
+  status      String  @default("ACTIVE")
+
+  vehicles Vehicle[]
+
+  deletedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Vehicle {
+  id              String @id @default(uuid())
+  driverId        String
+  categoryId      String
+  vehicleModelId  String
+  
+  year            Int
+  plateNumber     String @unique
+  vin             String? @unique
+  color           String?
+  fuelType        String?
+  transmission    String?
+  
+  maxWeightKg     Float?
+  maxVolumeM3     Float?
+  lengthM         Float?
+  widthM          Float?
+  heightM         Float?
+  
+  hasTrailer      Boolean @default(false)
+  hasCrane        Boolean @default(false)
+  hasRefrigerator Boolean @default(false)
+
+  status          String  @default("AVAILABLE") // AVAILABLE, BUSY, MAINTENANCE
+  isVerified      Boolean @default(false)
+  isPremium       Boolean @default(false)
+
+  driver       Driver          @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  category     VehicleCategory @relation(fields: [categoryId], references: [id])
+  model        VehicleModel    @relation(fields: [vehicleModelId], references: [id])
+
+  photos       VehiclePhoto[]
+  documents    VehicleDocument[]
+  insurance    VehicleInsurance[]
+  orders       Order[]
+  favorites    FavoriteVehicle[]
+
+  deletedAt    DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model VehiclePhoto {
+  id        String @id @default(uuid())
+  vehicleId String
+  photoUrl  String
+  isMain    Boolean @default(false)
+
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+}
+
+model VehicleDocument {
+  id           String @id @default(uuid())
+  vehicleId    String
+  type         String // TECH_PASSPORT, REGISTRATION
+  documentUrl  String
+  status       String
+
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model VehicleInsurance {
+  id           String   @id @default(uuid())
+  vehicleId    String
+  provider     String
+  policyNumber String
+  expiresAt    DateTime
+  documentUrl  String?
+
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ==========================================
+// 6. ORDERS (7 tables)
+// ==========================================
+
+model Order {
+  id               String @id @default(uuid())
+  customerId       String
+  driverId         String?
+  vehicleId        String?
+  
+  pickupLat        Float
+  pickupLng        Float
+  pickupAddress    String
+  
+  destLat          Float
+  destLng          Float
+  destAddress      String
+  
+  distanceKm       Float?
+  cargoType        String?
+  cargoWeight      Float?
+  cargoVolume      Float?
+  
+  budget           Float?
+  pickupDate       DateTime?
+  urgency          String? // NORMAL, URGENT
+  specialInstructions String?
+
+  status           String @default("PENDING") // PENDING, SEARCHING, ACCEPTED, ON_WAY, DELIVERED, COMPLETED, CANCELLED
+
+  customer Customer @relation(fields: [customerId], references: [id])
+  driver   Driver?  @relation(fields: [driverId], references: [id])
+  vehicle  Vehicle? @relation(fields: [vehicleId], references: [id])
+
+  bids          OrderBid[]
+  locations     OrderLocation[]
+  photos        OrderPhoto[]
+  statusHistory OrderStatusHistory[]
+  cancellation  OrderCancellation?
+  smartMatches  SmartMatch[]
+  reviews       Review[]
+  payments      Payment[]
+  chat          Chat?
+
+  deletedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model OrderBid {
+  id        String @id @default(uuid())
+  orderId   String
+  driverId  String
+  amount    Float
+  status    String // PENDING, ACCEPTED, REJECTED
+
+  order  Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model OrderLocation {
+  id        String @id @default(uuid())
+  orderId   String
+  lat       Float
+  lng       Float
+  timestamp DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+model OrderPhoto {
+  id        String @id @default(uuid())
+  orderId   String
+  photoUrl  String
+  type      String // PICKUP, DELIVERY
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  
+  createdAt DateTime @default(now())
+}
+
+model OrderStatusHistory {
+  id        String @id @default(uuid())
+  orderId   String
+  status    String
+  notes     String?
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+}
+
+model OrderCancellation {
+  id          String @id @default(uuid())
+  orderId     String @unique
+  cancelledBy String // CUSTOMER, DRIVER, ADMIN
+  reason      String
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+}
+
+model SmartMatch {
+  id        String @id @default(uuid())
+  orderId   String
+  driverId  String
+  score     Float
+  status    String // NOTIFIED, IGNORED, ACCEPTED
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  
+  createdAt DateTime @default(now())
+}
+
+// ==========================================
+// 7. REVIEWS & COMPLAINTS (4 tables)
+// ==========================================
+
+model Review {
+  id          String @id @default(uuid())
+  orderId     String
+  reviewerId  String
+  targetId    String // Can be Customer or Driver
+  rating      Int    // 1-5
+  comment     String?
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Complaint {
+  id           String @id @default(uuid())
+  reporterId   String
+  targetId     String
+  type         String // FRAUD, LATE, RUDE
+  description  String
+  status       String @default("OPEN") // OPEN, IN_PROGRESS, RESOLVED, CLOSED
+
+  messages    ComplaintMessage[]
+  resolution  ComplaintResolution?
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model ComplaintMessage {
+  id          String @id @default(uuid())
+  complaintId String
+  senderId    String
+  message     String
+
+  complaint Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+}
+
+model ComplaintResolution {
+  id          String @id @default(uuid())
+  complaintId String @unique
+  adminId     String
+  actionTaken String
+  notes       String?
+
+  complaint Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+}
+
+// ==========================================
+// 8. PREMIUM & PAYMENTS (5 tables)
+// ==========================================
+
+model Subscription {
+  id        String   @id @default(uuid())
+  userId    String
+  planName  String
+  startDate DateTime
+  endDate   DateTime
+  status    String // ACTIVE, EXPIRED, CANCELLED
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model PremiumFeature {
+  id          String @id @default(uuid())
+  name        String @unique
+  description String?
+}
+
+model Payment {
+  id        String @id @default(uuid())
+  orderId   String?
+  userId    String
+  amount    Float
+  currency  String @default("UZS")
+  status    String // PENDING, COMPLETED, FAILED
+  provider  String // PAYME, CLICK, UZUM
+
+  order        Order?        @relation(fields: [orderId], references: [id])
+  transactions Transaction[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Transaction {
+  id            String @id @default(uuid())
+  paymentId     String
+  providerTxId  String
+  status        String
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+}
+
+model PaymentMethod {
+  id         String @id @default(uuid())
+  userId     String
+  type       String // CARD, WALLET
+  provider   String
+  mask       String
+  isDefault  Boolean @default(false)
+
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+// ==========================================
+// 9. MESSAGING (3 tables)
+// ==========================================
+
+model Chat {
+  id        String  @id @default(uuid())
+  orderId   String? @unique
+  user1Id   String
+  user2Id   String
+
+  order Order? @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  user1 User   @relation("User1Chats", fields: [user1Id], references: [id])
+  user2 User   @relation("User2Chats", fields: [user2Id], references: [id])
+
+  messages Message[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Message {
+  id       String @id @default(uuid())
+  chatId   String
+  senderId String
+  text     String?
+  isRead   Boolean @default(false)
+
+  chat        Chat                @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  sender      User                @relation(fields: [senderId], references: [id])
+  attachments MessageAttachment[]
+
+  createdAt DateTime @default(now())
+}
+
+model MessageAttachment {
+  id        String @id @default(uuid())
+  messageId String
+  fileUrl   String
+  type      String // IMAGE, VOICE, DOC
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+}
+
+// ==========================================
+// 10. NOTIFICATIONS & BROADCASTS (5 tables)
+// ==========================================
+
+model Notification {
+  id        String  @id @default(uuid())
+  userId    String
+  title     String
+  body      String
+  type      String  // SYSTEM, ORDER, PROMO
+  isRead    Boolean @default(false)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+}
+
+model NotificationTemplate {
+  id      String @id @default(uuid())
+  code    String @unique
+  titleUz String
+  bodyUz  String
+  titleRu String
+  bodyRu  String
+  titleEn String
+  bodyEn  String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model PushToken {
+  id        String @id @default(uuid())
+  userId    String
+  token     String @unique
+  device    String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Broadcast {
+  id        String @id @default(uuid())
+  adminId   String
+  title     String
+  body      String
+  status    String // DRAFT, SENT, SCHEDULED
+  sendAt    DateTime?
+
+  targets   BroadcastTarget[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model BroadcastTarget {
+  id          String @id @default(uuid())
+  broadcastId String
+  targetType  String // ALL_USERS, DRIVERS, CUSTOMERS, PREMIUM
+
+  broadcast Broadcast @relation(fields: [broadcastId], references: [id], onDelete: Cascade)
+}
+
+// ==========================================
+// 11. SYSTEM & i18n (4 tables)
+// ==========================================
+
+model SystemSetting {
+  id          String @id @default(uuid())
+  key         String @unique
+  value       String
+  description String?
+
+  updatedAt DateTime @updatedAt
+}
+
+model Locale {
+  id        String @id @default(uuid())
+  code      String @unique // uz, ru, en
+  name      String
+  isActive  Boolean @default(true)
+}
+
+model Translation {
+  id        String @id @default(uuid())
+  key       String @unique
+  uz        String
+  ru        String
+  en        String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Faq {
+  id         String @id @default(uuid())
+  questionUz String
+  answerUz   String
+  questionRu String
+  answerRu   String
+  questionEn String
+  answerEn   String
+  sortOrder  Int    @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
